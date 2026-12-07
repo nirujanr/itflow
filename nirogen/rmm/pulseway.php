@@ -156,7 +156,7 @@ function nirogenPulsewayClients(array $provider): array
 const NIROGEN_PULSEWAY_HW_HOURS = 6;
 
 /** Bumped when nirogenPulsewayHardwareShape() changes, so hardware cached the old way is read again at once. */
-const NIROGEN_PULSEWAY_HW_SHAPE = 2;
+const NIROGEN_PULSEWAY_HW_SHAPE = 3;
 
 /** NiroGEN's table for what Pulseway's per-device endpoints said - hardware and the device's own web link. */
 function nirogenPulsewayTable(): void
@@ -335,6 +335,8 @@ function nirogenPulsewayHardwareShape(array $data): array
         'mac' => $mac,
         'patches_pending' => intval($updates['Critical'] ?? 0) + intval($updates['Important'] ?? 0) > 0 || !empty($data['AvailableUpdates']),
         'public_ip' => $text($data['PublicIpAddress'] ?? '', 100),
+        // "TTR\jsmith" or "AzureAD\JohnSmith" - who signed in last; rmmUserContact() matches it to a contact
+        'logged_user' => $text($os['last logged on user'] ?? '', 200),
     ];
 }
 
@@ -371,7 +373,7 @@ function nirogenPulsewayDevice(array $d, array $hw = []): array
         'status' => $online === null ? '' : ($online ? 'online' : 'offline'),
         'last_seen_at' => $last_seen,
         'boot_at' => $hw['boot_at'] ?? null,
-        'logged_user' => '',
+        'logged_user' => $hw['logged_user'] ?? '',
         'public_ip' => rmmText($d['ExternalIpAddress'] ?? '') ?: ($hw['public_ip'] ?? ''),
         'local_ips' => rmmIsPlaceholder($ips) ? '' : $ips,
         'needs_reboot' => false,
