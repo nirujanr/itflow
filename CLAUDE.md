@@ -43,7 +43,9 @@ Never edit `db.sql` or `admin/database_updates/` - those belong to upstream and 
 - `nirogen/scripts/sync-upstream.sh [tag]` - merge an ITFlow release into a `upstream-sync/*` branch.
 - `php nirogen/scripts/probe.php <kind>` with `PROBE_URL`, `PROBE_KEY`, `PROBE_SECRET` env vars - check a new
   integration's field mapping against the live API.
-- `docker compose -f nirogen/deploy/docker-compose.yml up -d` - local ITFlow on http://localhost:8080.
+- `nirogen/deploy/dev-setup.sh` - local ITFlow in Docker on https://localhost:8443, flagged as development
+  (`$config_dev_mode`); HTTPS stays required. `nirogen/deploy/dev-test.sh` runs the CIPP sync against the mock.
+  Test every integration change there before it goes near production. See `nirogen/deploy/README.md`.
 
 Slash commands in `.claude/commands/`: `/sync-upstream`, `/new-integration`, `/check`.
 

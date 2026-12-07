@@ -1,21 +1,42 @@
-# Local dev stack:  docker compose -f nirogen/deploy/docker-compose.yml up -d
-# then open http://localhost:8080 and run ITFlow's setup (database host: db, user/pass/db: itflow).
-# Ollama is not here on purpose - point ITFlow at the NiroGEN Ollama server (docs/integrations/ollama.md).
+# NiroGEN ITFlow - local DEVELOPMENT stack. Not for production.
+#
+#   nirogen/deploy/dev-setup.sh     build, start, install ITFlow, flag it as development
+#   nirogen/deploy/dev-test.sh      run the CIPP sync against the mock and show the results
+#
+# https://localhost:8443 (HTTPS, self-signed). http://localhost:8080 only redirects there.
+name: itflow-dev
+
 services:
   web:
     build: .
-    ports: ["8080:80"]
+    ports: ["8443:443", "8080:80"]
     volumes:
       - ../..:/var/www/html
-    depends_on: [db]
+    environment:
+      # Only honoured while config.php has $config_dev_mode = true (nirogen/rmm/cipp.php)
+      NIROGEN_CIPP_LOGIN: http://mock:8099/login
+    depends_on: [db, mock]
+
   db:
     image: mariadb:11
     environment:
       MARIADB_DATABASE: itflow
       MARIADB_USER: itflow
-      MARIADB_PASSWORD: itflow
-      MARIADB_ROOT_PASSWORD: itflow-root
+      MARIADB_PASSWORD: itflow-dev
+      MARIADB_ROOT_PASSWORD: itflow-dev-root
     volumes:
       - itflow-db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      retries: 20
+
+  # Stand-ins for Microsoft sign-in and CIPP's API, with a made-up tenant (contoso) - no real data
+  mock:
+    image: php:8.3-cli
+    command: php -S 0.0.0.0:8099 /mock/index.php
+    volumes:
+      - ./mock:/mock:ro
+
 volumes:
   itflow-db:

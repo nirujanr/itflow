@@ -85,8 +85,9 @@ function nirogenCippToken(array $provider): array
     if ($tenant === '' || $client === '' || $secret === '') {
         return ['ok' => false, 'token' => '', 'error' => 'The partner tenant ID, client ID and secret aren\'t all set.'];
     }
-    // NIROGEN_CIPP_LOGIN lets tests point the sign-in at a mock; production always uses Microsoft's
-    $login = getenv('NIROGEN_CIPP_LOGIN') ?: 'https://login.microsoftonline.com';
+    // NIROGEN_CIPP_LOGIN points the sign-in at the local mock - honoured only in development mode
+    // ($config_dev_mode), so a production ITFlow always signs in at Microsoft
+    $login = (function_exists('devModeOn') && devModeOn() && getenv('NIROGEN_CIPP_LOGIN')) ? getenv('NIROGEN_CIPP_LOGIN') : 'https://login.microsoftonline.com';
     $ch = curl_init(rtrim($login, '/') . '/' . rawurlencode($tenant) . '/oauth2/v2.0/token');
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
