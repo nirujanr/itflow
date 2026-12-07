@@ -16,6 +16,9 @@ RUN openssl req -x509 -nodes -newkey rsa:2048 -days 825 \
       -keyout /etc/ssl/private/itflow-dev.key -out /etc/ssl/certs/itflow-dev.crt
 COPY apache-dev.conf /etc/apache2/sites-available/000-default.conf
 
+# The working copy is mounted from the host, owned by another user: let git (update check) read it
+RUN git config --system --add safe.directory /var/www/html
+
 # ITFlow's single cron entry: the dispatcher decides what is due
 RUN echo '* * * * * www-data php /var/www/html/cron/cron.php >/dev/null 2>&1' > /etc/cron.d/itflow
 CMD ["bash", "-c", "cron && apache2-foreground"]

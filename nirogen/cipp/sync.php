@@ -38,6 +38,61 @@ function nirogenCippIsFreeSku(array $sku): bool
     return $total <= 0 || $total >= 10000 || preg_match('/FREE|VIRAL|TRIAL|_DEV$|WINDOWS_STORE|CCIBOTS|RIGHTSMANAGEMENT_ADHOC/', $part) === 1;
 }
 
+/** Microsoft's names for the common SKUs - skuPartNumber => name; others keep their part number. */
+const NIROGEN_CIPP_SKU_NAMES = [
+    'SPB' => 'Microsoft 365 Business Premium',
+    'O365_BUSINESS_PREMIUM' => 'Microsoft 365 Business Standard',
+    'O365_BUSINESS_ESSENTIALS' => 'Microsoft 365 Business Basic',
+    'O365_BUSINESS' => 'Microsoft 365 Apps for business',
+    'OFFICESUBSCRIPTION' => 'Microsoft 365 Apps for enterprise',
+    'SPE_E3' => 'Microsoft 365 E3',
+    'SPE_E5' => 'Microsoft 365 E5',
+    'SPE_F1' => 'Microsoft 365 F3',
+    'ENTERPRISEPACK' => 'Office 365 E3',
+    'ENTERPRISEPREMIUM' => 'Office 365 E5',
+    'STANDARDPACK' => 'Office 365 E1',
+    'EXCHANGESTANDARD' => 'Exchange Online (Plan 1)',
+    'EXCHANGEENTERPRISE' => 'Exchange Online (Plan 2)',
+    'EXCHANGEDESKLESS' => 'Exchange Online Kiosk',
+    'ATP_ENTERPRISE' => 'Microsoft Defender for Office 365 (Plan 1)',
+    'AAD_PREMIUM' => 'Microsoft Entra ID P1',
+    'AAD_PREMIUM_P2' => 'Microsoft Entra ID P2',
+    'EMS' => 'Enterprise Mobility + Security E3',
+    'INTUNE_A' => 'Microsoft Intune Plan 1',
+    'MCOEV' => 'Microsoft Teams Phone Standard',
+    'MCOPSTN1' => 'Microsoft Teams Domestic Calling Plan',
+    'PROJECTPROFESSIONAL' => 'Project Plan 3',
+    'VISIOCLIENT' => 'Visio Plan 2',
+    'POWER_BI_PRO' => 'Power BI Pro',
+    'Microsoft_Teams_Premium' => 'Microsoft Teams Premium',
+];
+
+/**
+ * A tenant's licences (SKUs) - ['ok', 'rows', 'error'], each with skuId, skuPartNumber, License (its
+ * name) and TotalLicenses. CIPP's ListLicenses answers from a cache it fills in the background, and
+ * newer CIPP answers it empty; then they are read from Microsoft Graph's subscribedSkus through CIPP.
+ */
+function nirogenCippLicenses(array $provider, string $tenant): array
+{
+    $listed = nirogenCippList($provider, 'ListLicenses', ['tenantFilter' => $tenant]);
+    if ($listed['ok'] && $listed['rows']) {
+        return $listed;
+    }
+    $graph = nirogenCippList($provider, 'ListGraphRequest', ['tenantFilter' => $tenant, 'Endpoint' => 'subscribedSkus']);
+    if (!$graph['ok']) {
+        return $listed['ok'] ? $graph : $listed;
+    }
+    $rows = [];
+    foreach ($graph['rows'] as $sku) {
+        $part = (string) ($sku['skuPartNumber'] ?? '');
+        $sku['License'] = NIROGEN_CIPP_SKU_NAMES[$part] ?? $part;
+        $sku['TotalLicenses'] = intval($sku['prepaidUnits']['enabled'] ?? 0);
+        $sku['CountUsed'] = intval($sku['consumedUnits'] ?? 0);
+        $rows[] = $sku;
+    }
+    return ['ok' => true, 'rows' => $rows, 'error' => ''];
+}
+
 /** NiroGEN's own tables, made the first time they are needed - prefixed so they can never meet upstream's. */
 function nirogenCippTables(): void
 {
@@ -110,7 +165,7 @@ function nirogenCippSyncProvider(array $provider): array
 /** One tenant into one ITFlow client - ['ok', 'note', 'counts']. */
 function nirogenCippSyncTenant(array $provider, string $tenant, int $client_id): array
 {
-    $licenses = nirogenCippList($provider, 'ListLicenses', ['tenantFilter' => $tenant]);
+    $licenses = nirogenCippLicenses($provider, $tenant);
     if (!$licenses['ok']) {
         return ['ok' => false, 'note' => 'licences: ' . $licenses['error'], 'counts' => []];
     }
