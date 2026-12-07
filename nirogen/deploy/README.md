@@ -37,6 +37,8 @@ nirogen/deploy/dev-test.sh      # CIPP sync against the mock tenant, 3 scenarios
 
 Open https://localhost:8443 and sign in as `dev@nirogen.local` with the password `dev-setup.sh` printed.
 To choose it yourself: `ITFLOW_DEV_PASSWORD='something long' nirogen/deploy/dev-setup.sh`.
+Lost it? `nirogen/deploy/dev-password.sh` asks for a new one (from PowerShell:
+`& "C:\Program Files\Git\bin\bash.exe" nirogen/deploy/dev-password.sh`).
 
 The browser warns about the certificate once, because it was made locally rather than by a public
 authority. Accept it for localhost, or, to get no warning at all, install [mkcert](https://github.com/FiloSottile/mkcert),
