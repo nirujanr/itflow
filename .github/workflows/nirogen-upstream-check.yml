@@ -1,0 +1,45 @@
+# NiroGEN: weekly check for a new ITFlow release. Opens an issue when upstream has moved on, so the
+# update is done deliberately (`/sync-upstream` in Claude Code) rather than merged blind.
+name: NiroGEN upstream check
+
+on:
+  schedule:
+    - cron: "17 13 * * 1"   # Mondays 08:17 Toronto (EST)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: nirogen
+          fetch-depth: 0
+      - name: Compare with upstream
+        id: cmp
+        run: |
+          git remote add upstream https://github.com/itflow-org/itflow.git
+          git fetch upstream master --tags --quiet
+          behind=$(git rev-list --count HEAD..upstream/master)
+          latest=$(git describe --tags --abbrev=0 upstream/master 2>/dev/null || echo unknown)
+          echo "behind=$behind" >> "$GITHUB_OUTPUT"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "nirogen is $behind commits behind upstream (latest tag $latest)"
+      - name: Open an issue
+        if: steps.cmp.outputs.behind != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEHIND: ${{ steps.cmp.outputs.behind }}
+          LATEST: ${{ steps.cmp.outputs.latest }}
+        run: |
+          title="ITFlow upstream update available ($LATEST)"
+          if gh issue list --state open --search "$title in:title" --json number --jq '.[0].number' | grep -q .; then
+            echo "Issue already open"; exit 0
+          fi
+          gh issue create --title "$title" --body "The nirogen branch is $BEHIND commits behind itflow-org/itflow master (latest tag $LATEST).
+
+          Open the repo in Claude Code and run \`/sync-upstream $LATEST\`."

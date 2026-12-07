@@ -61,3 +61,8 @@ api/v1/custom/*
 .zed
 
 *.patch
+
+# NiroGEN: our own pages in the custom folders are versioned (CUSTOMIZATIONS.md)
+!client/custom/nirogen*
+!admin/custom/nirogen*
+!agent/custom/nirogen*

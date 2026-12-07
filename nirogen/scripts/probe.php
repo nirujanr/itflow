@@ -1,0 +1,63 @@
+<?php
+
+/*
+ * First-connect check for a NiroGEN RMM kind: signs in with the credentials in the environment,
+ * prints the field names of the first organization/company, device and alert it gets back, and
+ * what the kind makes of them. Run it from the command line on the ITFlow server, never the web:
+ *
+ *   PROBE_URL=https://api.pulseway.com/v3 PROBE_KEY=<id> PROBE_SECRET=<secret> php nirogen/scripts/probe.php pulseway
+ *   PROBE_URL=https://api.huntress.io/v1  PROBE_KEY=<pub> PROBE_SECRET=<priv>  php nirogen/scripts/probe.php huntress
+ *   PROBE_URL=https://api.mspbackups.com/api PROBE_KEY=<login> PROBE_SECRET=<pw> php nirogen/scripts/probe.php msp360
+ *
+ * Secrets come from the environment so they never land in shell history files or the repo.
+ */
+
+if (php_sapi_name() !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
+$kind = $argv[1] ?? '';
+$root = dirname(__DIR__, 2);
+if (!defined('CURRENT_DATABASE_VERSION')) {
+    define('CURRENT_DATABASE_VERSION', '9.9.9');   // probe runs without the database
+}
+foreach (['sanitize', 'format', 'rmm', 'rmm_tactical', 'rmm_unifi', 'rmm_network'] as $file) {
+    require_once "$root/functions/$file.php";
+}
+require_once "$root/nirogen/bootstrap.php";
+
+$fns = [
+    'pulseway' => ['nirogenPulsewayClients', 'nirogenPulsewayDevices', 'nirogenPulsewayAlerts', 'nirogenPulsewayList', '/devices'],
+    'huntress' => ['nirogenHuntressClients', 'nirogenHuntressDevices', 'nirogenHuntressAlerts', null, null],
+    'msp360' => ['nirogenMsp360Clients', 'nirogenMsp360Devices', 'nirogenMsp360Alerts', null, null],
+];
+if (!isset($fns[$kind]) || !getenv('PROBE_URL') || !getenv('PROBE_KEY') || !getenv('PROBE_SECRET')) {
+    fwrite(STDERR, "Usage: PROBE_URL=... PROBE_KEY=... PROBE_SECRET=... php nirogen/scripts/probe.php pulseway|huntress|msp360\n");
+    exit(1);
+}
+
+$provider = [
+    'rmm_provider_id' => 0, 'rmm_provider_kind' => $kind, 'rmm_provider_name' => "$kind probe", 'rmm_provider_insecure' => 0,
+    'rmm_provider_api_url' => getenv('PROBE_URL'), 'rmm_provider_api_key' => getenv('PROBE_KEY'), 'rmm_provider_api_secret' => getenv('PROBE_SECRET'),
+];
+[$clients_fn, $devices_fn, $alerts_fn, $list_fn, $raw_path] = $fns[$kind];
+
+if ($list_fn) {
+    $raw = $list_fn($provider, $raw_path, [], 1);
+    echo "Raw fields of the first device:\n  " . implode(', ', array_keys($raw['rows'][0] ?? [])) . "\n\n";
+}
+$clients = $clients_fn($provider);
+if (!$clients['ok']) {
+    echo "Clients failed: {$clients['error']}\n";
+    exit(1);
+}
+echo count($clients['clients']) . " clients, first: " . json_encode($clients['clients'][0] ?? null) . "\n\n";
+if ($clients['clients']) {
+    $devices = $devices_fn($provider, $clients['clients'][0]['id']);
+    echo ($devices['ok'] ? count($devices['devices']) . ' devices, first as ITFlow sees it:' : "Devices failed: {$devices['error']}") . "\n";
+    echo json_encode($devices['devices'][0] ?? null, JSON_PRETTY_PRINT) . "\n\n";
+    echo "Blank fields above mean the field name in nirogen/rmm/$kind.php needs adjusting.\n\n";
+}
+$alerts = $alerts_fn($provider);
+echo ($alerts['ok'] ? count($alerts['alerts']) . ' open alerts, first:' : "Alerts failed: {$alerts['error']}") . "\n" . json_encode($alerts['alerts'][0] ?? null, JSON_PRETTY_PRINT) . "\n";

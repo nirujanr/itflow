@@ -149,6 +149,9 @@ require_once __DIR__ . '/functions/managed.php';
 require_once __DIR__ . '/functions/demo.php';
 require_once __DIR__ . '/functions/dev_mode.php';
 
+// NiroGEN customizations (CUSTOMIZATIONS.md)
+require_once __DIR__ . '/nirogen/bootstrap.php';
+
 // The connection config.php opened takes the collation the tables have, so that a string the
 // server makes (CAST(x AS CHAR), say) matches them - functions/database_collation.php
 databaseConnectionCollation();

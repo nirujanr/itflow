@@ -82,6 +82,10 @@ function rmmProviderKinds(?string $family = null): array
     $kinds = [
         'tactical' => rmmTacticalKind(),
     ];
+    // NiroGEN: Pulseway, Huntress, MSP360 (nirogen/bootstrap.php)
+    if (function_exists('nirogenRmmKinds')) {
+        $kinds += nirogenRmmKinds();
+    }
     // Network platforms keep columns of their own - once the 4.1.5 database update is in
     if (rmmNetworkReady()) {
         $kinds += rmmUnifiKinds();
