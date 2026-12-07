@@ -14,6 +14,7 @@ few lines, and marked in the code with a `// NiroGEN:` or `# NiroGEN:` comment.
 | `functions/rmm.php` | `ram_gb` added beside `cpu` and `storage` in `rmmDeviceAssetValues()`, `rmmAssetFieldLabels()`, `rmmAssetCurrent()`, `rmmAssetWrite()` and `rmmAssetFollow()` | RMM sync fills an asset's RAM (Desktop, Laptop, Server have it) - same follow rule as CPU | Re-add `ram_gb` in those five places; worth offering upstream as a PR |
 | `includes/cron_jobs.php` | `cronJobRegistry()` merges `nirogenCronJobs()` | Adds the hourly Microsoft 365 people (CIPP) job to Maintenance > Cron | Re-add the 3-line `if (function_exists('nirogenCronJobs'))` block before the `$listed` filter |
 | `functions/settings.php` | `settingsPages()` merges `nirogenSettingsPages()` | Adds Warranty Lookup (`admin/custom/nirogen_warranty.php`) to Admin > Settings | Turn the `return [` back into `$pages = [` and re-add the 3-line `if (function_exists('nirogenSettingsPages'))` block before `return $pages;` |
+| `admin/settings.php` | `$summaries` merges `nirogenSettingsSummaries()` | The Settings overview's line for Warranty Lookup (it reads a line for every page in `settingsPages()`) | Re-add the 3-line `if (function_exists('nirogenSettingsSummaries'))` block after the `$summaries = [...]` array |
 | `.gitignore` | NiroGEN block at the end un-ignores `client/`, `admin/` and `agent/custom/nirogen*` | Upstream ignores the custom folders; ours must be versioned | Keep both blocks |
 
 ## Rules for adding to this list

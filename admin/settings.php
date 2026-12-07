@@ -61,6 +61,10 @@ $summaries = [
     'logs' => 'Audit log ' . ($retention['audit'] ? 'kept ' . $days($retention['audit']) : 'kept forever') . ' · ' . ($forward['enabled'] ? 'sent to ' . escapeHtml($forward['host']) : 'not sent on'),
     'telemetry' => $config_telemetry ? 'Nightly report on' : 'Off',
 ];
+// NiroGEN: what our own settings pages say they are set to (nirogen/bootstrap.php)
+if (function_exists('nirogenSettingsSummaries')) {
+    $summaries += nirogenSettingsSummaries();
+}
 
 // What needs looking at
 $attention = [];

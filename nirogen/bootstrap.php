@@ -22,6 +22,16 @@ function nirogenSettingsPages(): array
     ];
 }
 
+/** Each of those pages' line on the Settings overview - page key => HTML, merged into admin/settings.php's $summaries. */
+function nirogenSettingsSummaries(): array
+{
+    $makers = array_filter(nirogenWarrantyMakers(), fn ($maker) => nirogenWarrantyReady($maker), ARRAY_FILTER_USE_KEY);
+    $names = array_column($makers, 'name');
+    return [
+        'nirogen_warranty' => $names ? escapeHtml(implode(' and ', $names)) . ' set up' : '<span class="text-warning-emphasis">no keys yet</span>',
+    ];
+}
+
 /** The RMM Providers kinds NiroGEN adds - merged into rmmProviderKinds() (functions/rmm.php). */
 function nirogenRmmKinds(): array
 {
