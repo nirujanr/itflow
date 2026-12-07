@@ -20,5 +20,5 @@ COPY apache-dev.conf /etc/apache2/sites-available/000-default.conf
 RUN git config --system --add safe.directory /var/www/html
 
 # ITFlow's single cron entry: the dispatcher decides what is due
-RUN echo '* * * * * www-data php /var/www/html/cron/cron.php >/dev/null 2>&1' > /etc/cron.d/itflow
+RUN echo '* * * * * www-data /usr/local/bin/php /var/www/html/cron/cron.php >/dev/null 2>&1' > /etc/cron.d/itflow
 CMD ["bash", "-c", "cron && apache2-foreground"]
