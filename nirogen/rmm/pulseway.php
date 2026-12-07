@@ -155,6 +155,9 @@ function nirogenPulsewayClients(array $provider): array
 /** Hardware is read again after this long - it rarely changes, and each read is one API call per device. */
 const NIROGEN_PULSEWAY_HW_HOURS = 6;
 
+/** Bumped when nirogenPulsewayHardwareShape() changes, so hardware cached the old way is read again at once. */
+const NIROGEN_PULSEWAY_HW_SHAPE = 2;
+
 /** NiroGEN's table for what Pulseway's per-device endpoints said - hardware and the device's own web link. */
 function nirogenPulsewayTable(): void
 {
@@ -211,8 +214,10 @@ function nirogenPulsewayHardware(array $provider, string $remote_id): array
     $id_sql = escapeSql($remote_id);
     $cached = $mysqli ? mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT npd_hardware, npd_fetched_at FROM nirogen_pulseway_devices
         WHERE npd_provider_id = $provider_id AND npd_remote_id = '$id_sql'")) : null;
-    if ($cached && $cached['npd_fetched_at'] && strtotime($cached['npd_fetched_at']) > time() - NIROGEN_PULSEWAY_HW_HOURS * 3600) {
-        return json_decode((string) $cached['npd_hardware'], true) ?: [];
+    $kept = $cached ? (json_decode((string) $cached['npd_hardware'], true) ?: []) : [];
+    if ($cached && $cached['npd_fetched_at'] && strtotime($cached['npd_fetched_at']) > time() - NIROGEN_PULSEWAY_HW_HOURS * 3600
+        && ($kept['v'] ?? 0) === NIROGEN_PULSEWAY_HW_SHAPE) {
+        return $kept;
     }
     $answer = nirogenPulsewayRequest($provider, 'GET', '/assets/' . rawurlencode($remote_id), [], null, 60);
     $data = $answer['ok'] ? ($answer['json']['Data'] ?? null) : null;
@@ -292,10 +297,11 @@ function nirogenPulsewayHardwareShape(array $data): array
         if (!is_array($disk)) {
             continue;
         }
+        // TotalValue is in KB: 999133180 -> "953 GB", as Pulseway's own Storage view shows it
         $size = $disk['TotalValue'] ?? '';
         if (is_numeric($size)) {
-            $n = (float) $size;
-            $size = $n > 1e9 ? round($n / 1073741824) . ' GB' : round($n) . ' GB';   // bytes, or already GB
+            $gb = (float) $size / 1048576;
+            $size = $gb >= 1024 ? round($gb / 1024, 1) . ' TB' : ($gb >= 10 ? round($gb) : round($gb, 1)) . ' GB';
         }
         $line = trim(rtrim($text($disk['Name'] ?? ''), '\\') . ' ' . $text($size));
         if (isset($disk['FreePercentage']) && is_numeric($disk['FreePercentage'])) {
@@ -316,6 +322,7 @@ function nirogenPulsewayHardwareShape(array $data): array
     $updates = is_array($data['Updates'] ?? null) ? $data['Updates'] : [];
 
     return [
+        'v' => NIROGEN_PULSEWAY_HW_SHAPE,
         'make' => $text($system['manufacturer'] ?? ''),
         'model' => $text($system['model'] ?? ''),
         'serial' => $text($bios['serial number'] ?? ''),
@@ -343,17 +350,26 @@ function nirogenPulsewayDevice(array $d, array $hw = []): array
         }
     }
     $ips = rmmText(implode(', ', $ips), 500);
-    $online = $d['IsOnline'] ?? null;
+    // v3's device record has no IsOnline: its Uptime says "Online 53m" or "Offline 2d 4h"
+    $online = isset($d['IsOnline']) ? (bool) $d['IsOnline'] : null;
+    $uptime = strtolower(trim(is_scalar($d['Uptime'] ?? null) ? (string) $d['Uptime'] : ''));
+    if ($online === null && $uptime !== '') {
+        $online = str_starts_with($uptime, 'online') ? true : (str_starts_with($uptime, 'offline') ? false : null);
+    }
+    $last_seen = $hw['last_seen_at'] ?? null;
+    if ($online) {
+        $last_seen = date('Y-m-d H:i:s');   // the cached hardware's LastSeenOnline can be hours old
+    }
     $os = ($hw['os'] ?? '') !== '' ? $hw['os'] : rmmText($d['Description'] ?? ($d['OperatingSystem'] ?? ''));
     return [
         'remote_id' => (string) ($d['Identifier'] ?? ''),
         'hostname' => rmmText($d['Name'] ?? ($d['ComputerName'] ?? '')),
         'site' => rmmText($d['SiteName'] ?? ($d['GroupName'] ?? '')),
         'role' => '',
-        'platform' => strtolower(rmmText($d['ComputerType'] ?? ($d['Platform'] ?? ''), 20)),
+        'platform' => strtolower(rmmText($d['Type'] ?? ($d['ComputerType'] ?? ($d['Platform'] ?? '')), 20)),
         'os' => $os,
         'status' => $online === null ? '' : ($online ? 'online' : 'offline'),
-        'last_seen_at' => $hw['last_seen_at'] ?? null,
+        'last_seen_at' => $last_seen,
         'boot_at' => $hw['boot_at'] ?? null,
         'logged_user' => '',
         'public_ip' => rmmText($d['ExternalIpAddress'] ?? '') ?: ($hw['public_ip'] ?? ''),
