@@ -10,7 +10,8 @@ few lines, and marked in the code with a `// NiroGEN:` or `# NiroGEN:` comment.
 | File | What we changed | Why | If upstream conflicts |
 |---|---|---|---|
 | `functions.php` | One `require_once` of `nirogen/bootstrap.php` after the function files load | Loads all NiroGEN functions | Re-add the line after the last `functions/*.php` require |
-| `functions/rmm.php` | `rmmProviderKinds()` merges `nirogenRmmKinds()` | Adds Pulseway, Huntress and MSP360 as RMM Providers kinds | Re-add the 4-line `if (function_exists('nirogenRmmKinds'))` block after the `$kinds` array |
+| `functions/rmm.php` | `rmmProviderKinds()` merges `nirogenRmmKinds()` | Adds Pulseway, Huntress, MSP360 and CIPP as RMM Providers kinds | Re-add the 4-line `if (function_exists('nirogenRmmKinds'))` block after the `$kinds` array |
+| `functions/rmm.php` | `ram_gb` added beside `cpu` and `storage` in `rmmDeviceAssetValues()`, `rmmAssetFieldLabels()`, `rmmAssetCurrent()`, `rmmAssetWrite()` and `rmmAssetFollow()` | RMM sync fills an asset's RAM (Desktop, Laptop, Server have it) - same follow rule as CPU | Re-add `ram_gb` in those five places; worth offering upstream as a PR |
 | `includes/cron_jobs.php` | `cronJobRegistry()` merges `nirogenCronJobs()` | Adds the hourly Microsoft 365 people (CIPP) job to Maintenance > Cron | Re-add the 3-line `if (function_exists('nirogenCronJobs'))` block before the `$listed` filter |
 | `.gitignore` | NiroGEN block at the end un-ignores `client/`, `admin/` and `agent/custom/nirogen*` | Upstream ignores the custom folders; ours must be versioned | Keep both blocks |
 

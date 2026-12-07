@@ -16,9 +16,14 @@
  * Alerts: Pulseway "notifications" (GET /notifications, GET /notifications/{id}). A notification
  * that Pulseway no longer has (deleted / acknowledged there) counts as cleared.
  *
- * VERIFY ON FIRST CONNECT: field names below follow Pulseway's published v3 reference, but run
- * `php nirogen/scripts/pulseway_probe.php` against your tenant once and adjust
- * nirogenPulsewayDevice() if any field comes back under another name.
+ * Devices: the /devices list groups them by organization; each device's own record (GET /devices/{id})
+ * says whether it is online, and GET /assets/{id} its hardware (make, model, BIOS serial, CPU, RAM,
+ * disks, OS, last boot) and ExternalUrl - Pulseway's link straight to the device, which "Open in
+ * Pulseway" uses. Hardware is read again every NIROGEN_PULSEWAY_HW_HOURS, kept in nirogen_pulseway_devices
+ * (only the fields ITFlow shows, never the whole answer).
+ *
+ * VERIFY ON FIRST CONNECT with `php nirogen/scripts/probe.php pulseway`: it prints the field names
+ * each endpoint returns and what ITFlow makes of them.
  */
 
 const NIROGEN_PULSEWAY_PAGE = 100;
@@ -147,6 +152,30 @@ function nirogenPulsewayClients(array $provider): array
     return ['ok' => true, 'clients' => array_values($clients), 'error' => ''];
 }
 
+/** Hardware is read again after this long - it rarely changes, and each read is one API call per device. */
+const NIROGEN_PULSEWAY_HW_HOURS = 6;
+
+/** NiroGEN's table for what Pulseway's per-device endpoints said - hardware and the device's own web link. */
+function nirogenPulsewayTable(): void
+{
+    global $mysqli;
+    static $done = false;
+    if ($done || !$mysqli) {
+        return;
+    }
+    mysqli_query($mysqli, "CREATE TABLE IF NOT EXISTS nirogen_pulseway_devices (
+        npd_id int(11) NOT NULL AUTO_INCREMENT,
+        npd_provider_id int(11) NOT NULL,
+        npd_remote_id varchar(100) NOT NULL,
+        npd_external_url varchar(500) NOT NULL DEFAULT '',
+        npd_hardware text DEFAULT NULL,
+        npd_fetched_at datetime DEFAULT NULL,
+        PRIMARY KEY (npd_id),
+        UNIQUE KEY npd_device (npd_provider_id, npd_remote_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+    $done = true;
+}
+
 /** An organization's devices - ['ok', 'devices', 'error'], each as rmmDeviceSave() takes it. */
 function nirogenPulsewayDevices(array $provider, string $client_remote_id): array
 {
@@ -155,50 +184,205 @@ function nirogenPulsewayDevices(array $provider, string $client_remote_id): arra
         return ['ok' => false, 'devices' => [], 'error' => $all['error']];
     }
     $devices = [];
-    foreach ($all['rows'] as $device) {
-        if ((string) ($device['OrganizationId'] ?? '') === $client_remote_id) {
-            $devices[] = nirogenPulsewayDevice($device);
+    foreach ($all['rows'] as $listed) {
+        if ((string) ($listed['OrganizationId'] ?? '') !== $client_remote_id || empty($listed['Identifier'])) {
+            continue;
         }
+        $id = (string) $listed['Identifier'];
+        // The list leaves out whether it is online - the device's own record has it
+        $detail = $listed;
+        if (!array_key_exists('IsOnline', $listed)) {
+            $answer = nirogenPulsewayRequest($provider, 'GET', '/devices/' . rawurlencode($id));
+            if ($answer['ok'] && is_array($answer['json']['Data'] ?? null)) {
+                $detail = $answer['json']['Data'] + $listed;
+            }
+        }
+        $devices[] = nirogenPulsewayDevice($detail, nirogenPulsewayHardware($provider, $id));
     }
     return ['ok' => true, 'devices' => $devices, 'error' => ''];
 }
 
-/** One Pulseway device as a device. */
-function nirogenPulsewayDevice(array $d): array
+/** A device's hardware from GET /assets/{id} - cached NIROGEN_PULSEWAY_HW_HOURS; [] when Pulseway can't say. */
+function nirogenPulsewayHardware(array $provider, string $remote_id): array
 {
-    $ips = $d['LocalIpAddresses'] ?? ($d['IpAddresses'] ?? '');
-    $ips = is_array($ips) ? implode(', ', array_filter(array_map('strval', $ips))) : (string) $ips;
+    global $mysqli;
+    nirogenPulsewayTable();
+    $provider_id = intval($provider['rmm_provider_id'] ?? 0);
+    $id_sql = escapeSql($remote_id);
+    $cached = $mysqli ? mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT npd_hardware, npd_fetched_at FROM nirogen_pulseway_devices
+        WHERE npd_provider_id = $provider_id AND npd_remote_id = '$id_sql'")) : null;
+    if ($cached && $cached['npd_fetched_at'] && strtotime($cached['npd_fetched_at']) > time() - NIROGEN_PULSEWAY_HW_HOURS * 3600) {
+        return json_decode((string) $cached['npd_hardware'], true) ?: [];
+    }
+    $answer = nirogenPulsewayRequest($provider, 'GET', '/assets/' . rawurlencode($remote_id), [], null, 60);
+    $data = $answer['ok'] ? ($answer['json']['Data'] ?? null) : null;
+    if (!is_array($data)) {
+        return $cached ? (json_decode((string) $cached['npd_hardware'], true) ?: []) : [];
+    }
+    $hw = nirogenPulsewayHardwareShape($data);
+    // Only what ITFlow shows is kept - never Pulseway's whole answer
+    $url = nirogenPulsewayCleanUrl((string) ($data['ExternalUrl'] ?? ''));
+    if ($mysqli) {
+        mysqli_query($mysqli, "INSERT INTO nirogen_pulseway_devices SET npd_provider_id = $provider_id, npd_remote_id = '$id_sql',
+            npd_external_url = '" . escapeSql($url) . "', npd_hardware = '" . escapeSql(json_encode($hw)) . "', npd_fetched_at = NOW()
+            ON DUPLICATE KEY UPDATE npd_external_url = VALUES(npd_external_url), npd_hardware = VALUES(npd_hardware), npd_fetched_at = NOW()");
+    }
+    return $hw;
+}
+
+/** Pulseway's AssetInfo categories as name => [field => value], whichever of its two shapes it comes in. */
+function nirogenPulsewayAssetInfo(array $data): array
+{
+    $info = [];
+    foreach (($data['AssetInfo'] ?? []) as $category) {
+        if (!is_array($category)) {
+            continue;
+        }
+        $name = strtolower(trim((string) ($category['CategoryName'] ?? '')));
+        $fields = [];
+        $raw = $category['CategoryData'] ?? [];
+        if (is_array($raw) && rmmIsList($raw)) {
+            foreach ($raw as $pair) {
+                if (is_array($pair)) {
+                    $key = (string) ($pair['Name'] ?? ($pair['Key'] ?? ''));
+                    if ($key !== '') {
+                        $fields[strtolower($key)] = $pair['Value'] ?? '';
+                    }
+                }
+            }
+        } elseif (is_array($raw)) {
+            foreach ($raw as $key => $value) {
+                $fields[strtolower((string) $key)] = $value;
+            }
+        }
+        $info[$name] = $fields;
+    }
+    return $info;
+}
+
+/** What ITFlow keeps of a device's /assets answer. */
+function nirogenPulsewayHardwareShape(array $data): array
+{
+    $info = nirogenPulsewayAssetInfo($data);
+    $system = $info['system'] ?? [];
+    $bios = $info['bios'] ?? [];
+    $os = $info['operating system'] ?? [];
+    $text = fn ($v, $max = 255) => rmmText(is_scalar($v) ? (string) $v : '', $max);
+
+    // "Intel(R) Core(TM) i7-8700 CPU @ 3.20GHz" -> "Intel Core i7-8700 CPU @ 3.20GHz (6 cores)"
+    $cpu = trim(preg_replace('/\s+/', ' ', str_replace(['(R)', '(TM)', '(r)', '(tm)'], '', $text($system['cpu'] ?? ''))));
+    $cores = intval($system['number of cores'] ?? 0);
+    if ($cpu !== '' && $cores > 0) {
+        $cpu .= " ($cores cores)";
+    }
+
+    // MemoryTotal is in bytes: 8589398016 -> 8
+    $bytes = (float) ($data['MemoryTotal'] ?? 0);
+    $ram = '';
+    if ($bytes > 0) {
+        $gb = $bytes / 1073741824;
+        $ram = (string) ($gb >= 2 ? round($gb) : round($gb, 1));
+    }
+
+    // Each disk: "C: 476 GB, 38% free" - the system disk first
+    $disks = is_array($data['Disks'] ?? null) ? $data['Disks'] : [];
+    usort($disks, fn ($a, $b) => (empty($b['System']) ? 0 : 1) <=> (empty($a['System']) ? 0 : 1));
+    $storage = [];
+    foreach ($disks as $disk) {
+        if (!is_array($disk)) {
+            continue;
+        }
+        $size = $disk['TotalValue'] ?? '';
+        if (is_numeric($size)) {
+            $n = (float) $size;
+            $size = $n > 1e9 ? round($n / 1073741824) . ' GB' : round($n) . ' GB';   // bytes, or already GB
+        }
+        $line = trim(rtrim($text($disk['Name'] ?? ''), '\\') . ' ' . $text($size));
+        if (isset($disk['FreePercentage']) && is_numeric($disk['FreePercentage'])) {
+            $line .= ', ' . round((float) $disk['FreePercentage']) . '% free';
+        }
+        if ($line !== '') {
+            $storage[] = $line;
+        }
+    }
+
+    $mac = '';
+    foreach (($data['IpAddresses'] ?? []) as $nic) {
+        if (is_array($nic) && !empty($nic['MAC'])) {
+            $mac = $text($nic['MAC'], 50);
+            break;
+        }
+    }
+    $updates = is_array($data['Updates'] ?? null) ? $data['Updates'] : [];
+
+    return [
+        'make' => $text($system['manufacturer'] ?? ''),
+        'model' => $text($system['model'] ?? ''),
+        'serial' => $text($bios['serial number'] ?? ''),
+        'cpu' => $cpu,
+        'ram_gb' => $ram,
+        'storage' => mb_substr(implode('; ', $storage), 0, 255),
+        'os' => trim($text($os['name'] ?? '') . ' ' . $text($os['version'] ?? '')),
+        'boot_at' => rmmTime($os['last boot up time'] ?? null),
+        'last_seen_at' => rmmTime($data['LastSeenOnline'] ?? null),
+        'mac' => $mac,
+        'patches_pending' => intval($updates['Critical'] ?? 0) + intval($updates['Important'] ?? 0) > 0 || !empty($data['AvailableUpdates']),
+        'public_ip' => $text($data['PublicIpAddress'] ?? '', 100),
+    ];
+}
+
+/** A Pulseway device (its list entry, with its own record where read) and its hardware, as a device. */
+function nirogenPulsewayDevice(array $d, array $hw = []): array
+{
+    // LocalIpAddresses: objects with IpV4 on the device record, plain strings in some lists
+    $ips = [];
+    foreach ((array) ($d['LocalIpAddresses'] ?? []) as $ip) {
+        $ip = is_array($ip) ? ($ip['IpV4'] ?? '') : $ip;
+        if (is_string($ip) && $ip !== '') {
+            $ips[] = $ip;
+        }
+    }
+    $ips = rmmText(implode(', ', $ips), 500);
     $online = $d['IsOnline'] ?? null;
-    $os = rmmText($d['OperatingSystem'] ?? ($d['Platform'] ?? ''));
+    $os = ($hw['os'] ?? '') !== '' ? $hw['os'] : rmmText($d['Description'] ?? ($d['OperatingSystem'] ?? ''));
     return [
         'remote_id' => (string) ($d['Identifier'] ?? ''),
         'hostname' => rmmText($d['Name'] ?? ($d['ComputerName'] ?? '')),
         'site' => rmmText($d['SiteName'] ?? ($d['GroupName'] ?? '')),
-        'role' => rmmText($d['Type'] ?? ''),
-        'platform' => strtolower(rmmText($d['Platform'] ?? '')),
+        'role' => '',
+        'platform' => strtolower(rmmText($d['ComputerType'] ?? ($d['Platform'] ?? ''), 20)),
         'os' => $os,
         'status' => $online === null ? '' : ($online ? 'online' : 'offline'),
-        'last_seen_at' => rmmTime($d['LastSeenOnline'] ?? ($d['LastSeen'] ?? null)),
-        'boot_at' => null,
-        'logged_user' => rmmText($d['CurrentUser'] ?? ($d['LoggedInUser'] ?? '')),
-        'public_ip' => rmmText($d['ExternalIpAddress'] ?? ''),
-        'local_ips' => rmmIsPlaceholder($ips) ? '' : rmmText($ips, 500),
-        'needs_reboot' => !empty($d['RebootRequired']),
-        'patches_pending' => !empty($d['PendingUpdates']) || intval($d['PendingUpdatesCount'] ?? 0) > 0,
+        'last_seen_at' => $hw['last_seen_at'] ?? null,
+        'boot_at' => $hw['boot_at'] ?? null,
+        'logged_user' => '',
+        'public_ip' => rmmText($d['ExternalIpAddress'] ?? '') ?: ($hw['public_ip'] ?? ''),
+        'local_ips' => rmmIsPlaceholder($ips) ? '' : $ips,
+        'needs_reboot' => false,
+        'patches_pending' => !empty($hw['patches_pending']),
         'checks_total' => 0,
         'checks_failing' => intval($d['CriticalNotifications'] ?? 0) + intval($d['ElevatedNotifications'] ?? 0),
         'maintenance' => !empty($d['InMaintenance']),
-        'agent_version' => rmmText($d['ComputerAgentVersion'] ?? ($d['ClientVersion'] ?? '')),
+        'agent_version' => rmmText($d['ClientVersion'] ?? ($d['ComputerAgentVersion'] ?? ''), 50),
         'asset' => [
-            'make' => rmmText($d['Manufacturer'] ?? ''),
-            'model' => rmmText($d['Model'] ?? ''),
-            'serial' => rmmText($d['SerialNumber'] ?? ''),
+            'make' => $hw['make'] ?? '',
+            'model' => $hw['model'] ?? '',
+            'serial' => $hw['serial'] ?? '',
             'os' => $os,
-            'ip' => rmmIsPlaceholder($ips) ? '' : rmmText($ips, 500),
-            'cpu' => rmmText($d['Processor'] ?? ''),
-            'storage' => '',
+            'ip' => rmmIsPlaceholder($ips) ? '' : $ips,
+            'mac' => $hw['mac'] ?? '',
+            'cpu' => $hw['cpu'] ?? '',
+            'ram_gb' => $hw['ram_gb'] ?? '',
+            'storage' => $hw['storage'] ?? '',
         ],
     ];
+}
+
+/** Pulseway's link to a device, if it is an https address - '' when it isn't. */
+function nirogenPulsewayCleanUrl(string $url): string
+{
+    $url = trim($url);
+    return preg_match('#^https://[^\s"<>]+$#i', $url) && mb_strlen($url) <= 500 ? $url : '';
 }
 
 /** Pulseway's open Critical / Elevated notifications, as alerts. */
@@ -255,5 +439,11 @@ function nirogenPulsewayDashboard(array $provider): string
 
 function nirogenPulsewayDeviceUrls(array $provider, string $remote_id): array
 {
-    return ['open' => nirogenPulsewayDashboard($provider) . '/#/systems/' . rawurlencode($remote_id)];
+    global $mysqli;
+    // Pulseway's own link to the device (ExternalUrl, kept by nirogenPulsewayHardware()) - straight to it
+    nirogenPulsewayTable();
+    $row = $mysqli ? mysqli_fetch_assoc(mysqli_query($mysqli, "SELECT npd_external_url FROM nirogen_pulseway_devices
+        WHERE npd_provider_id = " . intval($provider['rmm_provider_id'] ?? 0) . " AND npd_remote_id = '" . escapeSql($remote_id) . "'")) : null;
+    $url = nirogenPulsewayCleanUrl((string) ($row['npd_external_url'] ?? ''));
+    return ['open' => $url !== '' ? $url : nirogenPulsewayDashboard($provider)];
 }

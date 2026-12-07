@@ -7,7 +7,7 @@ machinery, and appears in Admin > RMM Providers and Admin > Cron like everything
 
 | Tool | How it joins ITFlow | Status |
 |---|---|---|
-| Pulseway (RMM) | `nirogen/rmm/pulseway.php` RMM kind | Built, mock-tested. Run the probe against the live tenant. |
+| Pulseway (RMM) | `nirogen/rmm/pulseway.php` RMM kind | Connected to live TTR. Online status, hardware (make, model, serial, CPU, RAM, disks, OS, last boot, MAC, patches) and direct device links per device. |
 | Huntress (security) | `nirogen/rmm/huntress.php` RMM kind | Built, mock-tested. Run the probe. |
 | MSP360 (backup) | `nirogen/rmm/msp360.php` RMM kind | Built against real field names, mock-tested. Run the probe to confirm paths. |
 | Local AI (Ollama) | Built in: Admin > AI Providers, kind "Ollama" | Configure only |

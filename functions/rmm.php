@@ -627,6 +627,7 @@ function rmmDeviceAssetValues(array $device, array $facts, int $client_id): arra
         'ip' => rmmFirstIp($asset['ip'] ?? ''),
         // Details are 255 characters (asset_specs) - a server's eight disks are more
         'cpu' => $value('cpu', 255),
+        'ram_gb' => $value('ram_gb', 20), // NiroGEN: RAM, as CPU and storage (CUSTOMIZATIONS.md)
         'storage' => $value('storage', 255),
         'mac' => rmmMacText($asset['mac'] ?? ''),
         'location_id' => rmmSiteLocationId($client_id, $facts['site']),
@@ -637,7 +638,7 @@ function rmmDeviceAssetValues(array $device, array $facts, int $client_id): arra
 function rmmAssetFieldLabels(): array
 {
     return ['name' => 'name', 'type' => 'type', 'make' => 'make', 'model' => 'model', 'serial' => 'serial number', 'os' => 'OS', 'ip' => 'IP',
-        'mac' => 'MAC address', 'cpu' => 'CPU', 'storage' => 'storage', 'location_id' => 'location'];
+        'mac' => 'MAC address', 'cpu' => 'CPU', 'ram_gb' => 'RAM', 'storage' => 'storage', 'location_id' => 'location'];
 }
 
 /** An asset's present values, for the fields the sync keeps up - null when the asset is gone. */
@@ -662,6 +663,7 @@ function rmmAssetCurrent(int $asset_id): ?array
         'ip' => (string) $row['interface_ip'],
         'mac' => (string) $row['interface_mac'],
         'cpu' => (string) ($specs['cpu'] ?? ''),
+        'ram_gb' => (string) ($specs['ram_gb'] ?? ''),
         'storage' => (string) ($specs['storage'] ?? ''),
         'location_id' => intval($row['asset_location_id']),
         '_interface_id' => intval($row['interface_id']),
@@ -706,7 +708,7 @@ function rmmAssetWrite(int $asset_id, array $set, array $current): void
     // CPU and storage are details of the asset's type (functions/asset_type.php) - only for a type that has them
     $type = $set['type'] ?? $current['type'];
     $allowed = function_exists('assetTypeSpecs') ? array_keys(assetTypeSpecs($type)) : [];
-    foreach (['cpu', 'storage'] as $key) {
+    foreach (['cpu', 'ram_gb', 'storage'] as $key) {
         if (array_key_exists($key, $set) && in_array($key, $allowed, true) && function_exists('assetSpecsReady') && assetSpecsReady()) {
             $value = escapeSql(mb_substr((string) $set[$key], 0, 255));
             mysqli_query($mysqli, "INSERT INTO asset_specs SET asset_spec_asset_id = $asset_id, asset_spec_key = '$key', asset_spec_value = '$value'
@@ -734,7 +736,7 @@ function rmmAssetFollow(int $asset_id, array $values, array $synced_before): arr
             continue;
         }
         // CPU and storage are details only some types have - none for a VM's CPU, or a type that has neither
-        if (in_array($field, ['cpu', 'storage'], true) && !in_array($field, array_keys(function_exists('assetTypeSpecs') ? assetTypeSpecs($set['type'] ?? $current['type']) : []), true)) {
+        if (in_array($field, ['cpu', 'ram_gb', 'storage'], true) && !in_array($field, array_keys(function_exists('assetTypeSpecs') ? assetTypeSpecs($set['type'] ?? $current['type']) : []), true)) {
             continue;
         }
         $new = $field === 'location_id' ? intval($new) : (string) $new;

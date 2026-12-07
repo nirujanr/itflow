@@ -11,6 +11,7 @@ for f in $files; do php -l "$f" >/dev/null || { echo "  syntax error: $f"; fail=
 echo "Core hooks still in place"
 grep -q "nirogen/bootstrap.php" functions.php || { echo "  functions.php no longer loads nirogen/bootstrap.php"; fail=1; }
 grep -q "nirogenRmmKinds" functions/rmm.php || { echo "  functions/rmm.php no longer merges nirogenRmmKinds()"; fail=1; }
+grep -q "'ram_gb' => \$value('ram_gb'" functions/rmm.php || { echo "  functions/rmm.php no longer syncs RAM (ram_gb)"; fail=1; }
 grep -q "nirogenCronJobs" includes/cron_jobs.php || { echo "  includes/cron_jobs.php no longer merges nirogenCronJobs()"; fail=1; }
 
 echo "RMM kind contract (what functions/rmm.php needs from each kind)"

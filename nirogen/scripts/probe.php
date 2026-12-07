@@ -61,6 +61,24 @@ if ($clients['clients']) {
     echo json_encode($devices['devices'][0] ?? null, JSON_PRETTY_PRINT) . "\n\n";
     echo "Blank fields above mean the field name in nirogen/rmm/$kind.php needs adjusting.\n\n";
 }
+if ($kind === 'pulseway' && $clients['clients']) {
+    // Field names of each device endpoint - what nirogen/rmm/pulseway.php reads
+    $first = nirogenPulsewayList($provider, '/devices', [], 1)['rows'][0]['Identifier'] ?? '';
+    if ($first !== '') {
+        foreach (['/devices/', '/assets/'] as $path) {
+            $answer = nirogenPulsewayRequest($provider, 'GET', $path . rawurlencode($first));
+            $data = $answer['json']['Data'] ?? null;
+            echo "GET {$path}{id}: " . (is_array($data) ? implode(', ', array_keys($data)) : $answer['error']) . "\n";
+            if ($path === '/assets/' && is_array($data)) {
+                foreach (nirogenPulsewayAssetInfo($data) as $category => $fields) {
+                    echo "   AssetInfo $category: " . implode(', ', array_keys($fields)) . "\n";
+                }
+                echo "   ExternalUrl present: " . (nirogenPulsewayCleanUrl((string) ($data['ExternalUrl'] ?? '')) !== '' ? 'yes' : 'NO') . "\n";
+            }
+        }
+        echo "\n";
+    }
+}
 if ($kind === 'cipp' && $clients['clients']) {
     // Field names and counts only - no one's personal details on screen
     $tenant = $clients['clients'][0]['id'];
