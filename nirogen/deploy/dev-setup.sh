@@ -10,6 +10,8 @@
 #
 # Sign in at https://localhost:8443 with the account printed at the end.
 set -euo pipefail
+# Git Bash on Windows rewrites /linux/paths in arguments before Docker sees them - not here
+export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")"
 COMPOSE="docker compose -f docker-compose.yml"
 ROOT="$(cd ../.. && pwd)"

@@ -8,6 +8,8 @@
 #   1 first sync   2 promotion + leaver + new hire   3 CIPP returns nobody (nothing may be archived)
 # Refuses to run unless config.php has $config_dev_mode = true.
 set -euo pipefail
+# Git Bash on Windows rewrites /linux/paths in arguments before Docker sees them - not here
+export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")"
 COMPOSE="docker compose -f docker-compose.yml"
 SQL="$COMPOSE exec -T db mariadb -uitflow -pitflow-dev itflow"

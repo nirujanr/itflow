@@ -14,7 +14,20 @@ http://localhost:8080 only redirects there.
 
 ## Run it
 
-Needs Docker Desktop. On Windows, run the scripts from **Git Bash** or a **WSL** shell in the repo folder.
+Needs Docker Desktop (running) and Git for Windows. The scripts are bash: PowerShell runs them through
+Git's bash.
+
+**Windows PowerShell** (one command per line - Windows PowerShell 5.1 has no `&&`):
+
+```powershell
+git clone https://github.com/nirujanr/itflow.git
+cd itflow
+git checkout nirogen
+& "C:\Program Files\Git\bin\bash.exe" nirogen/deploy/dev-setup.sh
+& "C:\Program Files\Git\bin\bash.exe" nirogen/deploy/dev-test.sh
+```
+
+**Git Bash, WSL, macOS or Linux:**
 
 ```bash
 git clone https://github.com/nirujanr/itflow.git && cd itflow && git checkout nirogen
