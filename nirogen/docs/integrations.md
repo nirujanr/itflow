@@ -12,6 +12,7 @@ machinery, and appears in Admin > RMM Providers and Admin > Cron like everything
 | MSP360 (backup) | `nirogen/rmm/msp360.php` RMM kind | Built against real field names, mock-tested. Run the probe to confirm paths. |
 | Local AI (Ollama) | Built in: Admin > AI Providers, kind "Ollama" | Configure only |
 | Network | Built in: Admin > Network Platforms (UniFi controller / UniFi OS / UniFi cloud) | Configure if UniFi; another vendor = new kind |
+| Warranty lookup (Lenovo, Dell) | `nirogen/warranty/warranty.php` + nightly job + Admin > Settings > Warranty Lookup | Built, tested end-to-end in dev against a mock. Needs Lenovo's ClientID and Dell TechDirect keys - shapes to confirm on the first real lookup. |
 | Microsoft 365 (via CIPP) | `nirogen/rmm/cipp.php` RMM kind + `nirogen/cipp/sync.php` hourly job | Built, tested end-to-end on a real ITFlow database with a mock CIPP. Run the probe. |
 | Billing / payments | Built in: Admin > Payment Providers > Stripe (card payments, saved cards, autopay) | Configure only. Wave on hold. |
 | Policies (AI use, security) | ITFlow document templates + AI document drafting | Planned |
@@ -43,6 +44,24 @@ Several tools see the same PC. ITFlow matches an existing asset rather than maki
 from one tool never overwrites another's value. Pulseway is the richest source, so link it first.
 
 **Keys:** make every key read-only where the vendor allows it (Huntress and MSP360 API logins can be scoped).
+
+## Warranty lookup - turning it on
+
+Fills each Lenovo and Dell asset's warranty date from its serial number (Pulseway brings the serials in).
+Lenovo's support website turns automated lookups away, so both makers are asked through their official APIs:
+
+1. **Lenovo:** ask your Lenovo partner representative or Lenovo support for warranty API access - they issue a
+   ClientID (`supportapi.lenovo.com/v2.5/warranty`).
+2. **Dell:** sign up at Dell TechDirect (https://tdm.dell.com/portal) and request API access for Warranty. Dell
+   issues a client ID and secret, usually within a few days.
+3. Admin > Settings > Warranty Lookup: paste the keys (stored encrypted), press Try, then Look up now.
+
+It runs each night at 03:30 (Maintenance > Cron). A date typed in by hand is never overwritten; each asset is
+asked again every 30 days. The first real lookup per maker is worth checking against the maker's own site -
+the field names come from the makers' documentation, and only the dev mock has answered so far.
+
+In the dev stack, `NIROGEN_WARRANTY_MOCK` points both makers at the mock (keys `dev-lenovo`, and `dev-dell` /
+`dev-dell-secret`), which answers made-up dates. Remove it from `docker-compose.yml` to try real keys.
 
 ## Local AI - Ollama
 

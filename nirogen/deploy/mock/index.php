@@ -14,6 +14,58 @@ header('Content-Type: application/json');
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 $scenario = trim((string) @file_get_contents('/tmp/nirogen_scenario')) ?: '1';
 
+// Warranty lookup (nirogen/warranty/warranty.php): Lenovo with ClientID dev-lenovo, Dell with dev-dell / dev-dell-secret.
+// Made-up dates from the serial, so the same serial always gets the same answer; a serial with
+// "UNKNOWN" in it is one the maker doesn't know.
+$mock_warranty = function (string $serial): array {
+    $days = crc32($serial) % 1800;
+    $start = date('Y-m-d', strtotime('2021-01-01') + $days * 86400);
+    return [$start . 'T00:00:00Z', date('Y-m-d', strtotime($start) + (365 * 3 + 1) * 86400) . 'T00:00:00Z'];
+};
+if (preg_match('#^/warranty/lenovo/v2\.5/warranty$#', $path)) {
+    if (($_SERVER['HTTP_CLIENTID'] ?? '') !== 'dev-lenovo') {
+        http_response_code(401);
+        echo '{"Message":"Authorization has been denied for this request."}';
+        return;
+    }
+    $serial = strtoupper((string) ($_GET['Serial'] ?? ''));
+    if (str_contains($serial, 'UNKNOWN')) {
+        echo json_encode(['ErrorCode' => 101, 'ErrorMessage' => 'Invalid serial number']);
+        return;
+    }
+    [$start, $end] = $mock_warranty($serial);
+    echo json_encode(['Serial' => $serial, 'Product' => 'DEV-MOCK', 'InWarranty' => $end > date('c'), 'Warranty' => [
+        ['ID' => '3WS', 'Name' => 'DEV MOCK Base Warranty', 'Type' => 'BASE', 'Start' => $start, 'End' => $end],
+    ]]);
+    return;
+}
+if ($path === '/warranty/dell/auth/oauth/v2/token') {
+    if (($_POST['client_id'] ?? '') !== 'dev-dell' || ($_POST['client_secret'] ?? '') !== 'dev-dell-secret') {
+        http_response_code(401);
+        echo '{"error":"invalid_client"}';
+        return;
+    }
+    echo json_encode(['access_token' => 'DEV-DELL', 'expires_in' => 3600]);
+    return;
+}
+if ($path === '/warranty/dell/PROD/sbil/eapi/v5/asset-entitlements') {
+    if (($_SERVER['HTTP_AUTHORIZATION'] ?? '') !== 'Bearer DEV-DELL') {
+        http_response_code(401);
+        echo '{}';
+        return;
+    }
+    $rows = [];
+    foreach (array_filter(explode(',', strtoupper((string) ($_GET['servicetags'] ?? '')))) as $tag) {
+        [$start, $end] = $mock_warranty($tag);
+        $rows[] = ['serviceTag' => $tag, 'invalid' => str_contains($tag, 'UNKNOWN'), 'productLineDescription' => 'DEV MOCK', 'entitlements' => str_contains($tag, 'UNKNOWN') ? [] : [
+            ['startDate' => $start, 'endDate' => $end, 'serviceLevelDescription' => 'DEV MOCK ProSupport', 'entitlementType' => 'INITIAL'],
+            ['startDate' => $start, 'endDate' => '2099-12-31T00:00:00Z', 'serviceLevelDescription' => 'Dell Digital Delivery', 'entitlementType' => 'INITIAL'],
+        ]];
+    }
+    echo json_encode($rows);
+    return;
+}
+
 // Microsoft sign-in: client credentials
 if (preg_match('#^/login/[^/]+/oauth2/v2\.0/token$#', $path)) {
     if (($_POST['client_secret'] ?? '') !== 'dev-secret' || ($_POST['grant_type'] ?? '') !== 'client_credentials') {
