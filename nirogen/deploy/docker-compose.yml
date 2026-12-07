@@ -15,6 +15,9 @@ services:
     environment:
       # Only honoured while config.php has $config_dev_mode = true (nirogen/rmm/cipp.php)
       NIROGEN_CIPP_LOGIN: http://mock:8099/login
+      # Lenovo's and Dell's warranty APIs - keys dev-lenovo, and dev-dell / dev-dell-secret (nirogen/warranty/warranty.php).
+      # Remove it to ask the real makers with real keys.
+      NIROGEN_WARRANTY_MOCK: http://mock:8099/warranty
     depends_on: [db, mock]
 
   db:

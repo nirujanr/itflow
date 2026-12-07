@@ -34,7 +34,7 @@ function settingsGroups() {
  * the module it belongs to (hidden from the menu while that is off).
  */
 function settingsPages() {
-    return [
+    $pages = [
         'company' => ['group' => 'company', 'title' => 'Company Details', 'icon' => 'fa-briefcase', 'url' => 'settings_company.php',
             'about' => 'Your company as it shows on invoices, quotes and emails - its name, address, contact details and logo.'],
         'localization' => ['group' => 'company', 'title' => 'Localization', 'icon' => 'fa-globe', 'url' => 'settings_localization.php',
@@ -72,6 +72,11 @@ function settingsPages() {
         'telemetry' => ['group' => 'system', 'title' => 'Telemetry', 'icon' => 'fa-satellite-dish', 'url' => 'settings_telemetry.php',
             'about' => 'Whether ITFlow tells the ITFlow project, each night, how it is being used.'],
     ];
+    // NiroGEN: our own settings pages (nirogen/bootstrap.php)
+    if (function_exists('nirogenSettingsPages')) {
+        $pages += nirogenSettingsPages();
+    }
+    return $pages;
 }
 
 /* Whether a page's module is in use - a page for one that is off is hidden from the menu, and shown faded on the overview. */
