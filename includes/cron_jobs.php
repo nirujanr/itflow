@@ -234,6 +234,11 @@ function cronJobRegistry(): array
         ],
     ];
 
+    // NiroGEN: our own jobs (nirogen/bootstrap.php)
+    if (function_exists('nirogenCronJobs')) {
+        $jobs = array_merge($jobs, nirogenCronJobs());
+    }
+
     // Managed mode's jobs, only where config.php turns their side on; the demo's job only in the
     // demo, and its made-up domains and certificates left alone there
     $demo = function_exists('demoModeOn') && demoModeOn();

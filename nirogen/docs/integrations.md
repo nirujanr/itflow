@@ -12,7 +12,8 @@ machinery, and appears in Admin > RMM Providers and Admin > Cron like everything
 | MSP360 (backup) | `nirogen/rmm/msp360.php` RMM kind | Built against real field names, mock-tested. Run the probe to confirm paths. |
 | Local AI (Ollama) | Built in: Admin > AI Providers, kind "Ollama" | Configure only |
 | Network | Built in: Admin > Network Platforms (UniFi controller / UniFi OS / UniFi cloud) | Configure if UniFi; another vendor = new kind |
-| Microsoft 365 | Built in for mail (Graph). Tenant data: phase 2 | Planned |
+| Microsoft 365 (via CIPP) | `nirogen/rmm/cipp.php` RMM kind + `nirogen/cipp/sync.php` hourly job | Built, tested end-to-end on a real ITFlow database with a mock CIPP. Run the probe. |
+| Billing / payments | Built in: Admin > Payment Providers > Stripe (card payments, saved cards, autopay) | Configure only. Wave on hold. |
 | Policies (AI use, security) | ITFlow document templates + AI document drafting | Planned |
 | IT portal | ITFlow client portal + `client/custom/nirogen_*` pages | Planned |
 | Documentation | ITFlow docs, KB, credentials, assets - all built in | Use as-is |
@@ -62,15 +63,47 @@ ITFlow's Network Platforms already sync UniFi sites, gateways, switches and APs 
 when devices go offline. If NiroGEN standardizes on another vendor, add it as a `'family' => 'network'` kind
 in `nirogen/rmm/`, copying `functions/rmm_unifi.php`.
 
-## Microsoft 365 - phase 2
+## Microsoft 365 via CIPP
 
-Already there: shared mailbox ticketing and sending via Graph (Admin > Mail).
+CIPP stays the place NiroGEN manages tenants. ITFlow only reads from it.
 
-Planned (`nirogen/m365/`): a multi-tenant Entra app with GDAP to each client tenant, pulling users ->
-contacts, licenses -> software/licenses, Intune devices -> assets (as an RMM kind), and Secure Score / risky
-sign-ins -> tickets. Reuse the onboarding/offboarding agent work here. Decide first whether to keep CIPP as
-the M365 engine and call its API from ITFlow, or call Graph directly - CIPP already solves GDAP consent and
-token handling.
+| From CIPP | Into ITFlow |
+|---|---|
+| Tenants | RMM clients, linked to ITFlow clients on the CIPP provider's Clients page |
+| Intune devices | Assets (make, model, serial, OS, last check-in, non-compliant shown as a failing check) - via ITFlow's RMM sync, every 15 minutes |
+| Licensed users only | Contacts, matched by email or created; name, title, department, phone, mobile kept up to date |
+| Paid licences (SKUs) | Software, type SaaS, seats = tenant total, seat holders = the contacts assigned it |
+| Device's primary user | The asset's assigned contact |
+
+"Licensed" means account enabled, not a guest, and holding at least one paid licence. Shared mailboxes,
+rooms, service accounts and users with only free/trial SKUs never become contacts.
+
+Rules that protect hand-made data:
+- A field someone edits in ITFlow stops following Microsoft 365 from then on. A blank from M365 never blanks it.
+- An existing contact matched by email only has its empty fields filled.
+- Leavers (disabled, unlicensed or deleted) are archived with a dated note, never deleted, and lose their
+  M365 licence seats. Rehired/relicensed users are restored. Only contacts the sync brought in are archived.
+- If CIPP returns no licensed users, or at least 3 and half the tenant's synced users vanish at once, nothing
+  is archived and no seats or owners change; the cron status says why.
+- An asset's contact is only set when it has none, or has one the sync manages.
+
+**Turning it on**
+1. In CIPP: Settings > Integrations / API Clients - add an API client with a read-only role. Note the
+   Application (client) ID, the secret, and the CIPP API (Function App) address.
+2. On the ITFlow server:
+   `PROBE_URL=<api address> PROBE_KEY=<partner-tenant-id>/<client-id> PROBE_SECRET=<secret> php nirogen/scripts/probe.php cipp`
+   It prints counts and field names only.
+3. Admin > RMM Providers > Add > CIPP (Microsoft 365). Link each tenant to its ITFlow client.
+4. Maintenance > Cron > "Microsoft 365 people (CIPP)" - Run Now once, read the result, then leave it hourly.
+
+Later: actions back into M365 (onboard/offboard a user from an ITFlow ticket through CIPP's API), building on
+the onboarding/offboarding agent - only once the read sync is trusted.
+
+## Billing
+
+ITFlow invoices clients (tickets, time, recurring). Stripe is built in: Admin > Payment Providers > Stripe for
+card payments on invoices, saved cards and autopay. A Wave (accounting) sync is on hold - if needed later,
+Wave's GraphQL API can take invoices from ITFlow and payment status can be polled back (it has no webhooks).
 
 ## Policies
 

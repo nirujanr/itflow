@@ -8,6 +8,7 @@
  *   PROBE_URL=https://api.pulseway.com/v3 PROBE_KEY=<id> PROBE_SECRET=<secret> php nirogen/scripts/probe.php pulseway
  *   PROBE_URL=https://api.huntress.io/v1  PROBE_KEY=<pub> PROBE_SECRET=<priv>  php nirogen/scripts/probe.php huntress
  *   PROBE_URL=https://api.mspbackups.com/api PROBE_KEY=<login> PROBE_SECRET=<pw> php nirogen/scripts/probe.php msp360
+ *   PROBE_URL=https://cipp-xxxx.azurewebsites.net PROBE_KEY=<partner-tenant-id>/<client-id> PROBE_SECRET=<secret> php nirogen/scripts/probe.php cipp
  *
  * Secrets come from the environment so they never land in shell history files or the repo.
  */
@@ -31,9 +32,10 @@ $fns = [
     'pulseway' => ['nirogenPulsewayClients', 'nirogenPulsewayDevices', 'nirogenPulsewayAlerts', 'nirogenPulsewayList', '/devices'],
     'huntress' => ['nirogenHuntressClients', 'nirogenHuntressDevices', 'nirogenHuntressAlerts', null, null],
     'msp360' => ['nirogenMsp360Clients', 'nirogenMsp360Devices', 'nirogenMsp360Alerts', null, null],
+    'cipp' => ['nirogenCippClients', 'nirogenCippDevices', null, null, null],
 ];
 if (!isset($fns[$kind]) || !getenv('PROBE_URL') || !getenv('PROBE_KEY') || !getenv('PROBE_SECRET')) {
-    fwrite(STDERR, "Usage: PROBE_URL=... PROBE_KEY=... PROBE_SECRET=... php nirogen/scripts/probe.php pulseway|huntress|msp360\n");
+    fwrite(STDERR, "Usage: PROBE_URL=... PROBE_KEY=... PROBE_SECRET=... php nirogen/scripts/probe.php pulseway|huntress|msp360|cipp\n");
     exit(1);
 }
 
@@ -58,6 +60,17 @@ if ($clients['clients']) {
     echo ($devices['ok'] ? count($devices['devices']) . ' devices, first as ITFlow sees it:' : "Devices failed: {$devices['error']}") . "\n";
     echo json_encode($devices['devices'][0] ?? null, JSON_PRETTY_PRINT) . "\n\n";
     echo "Blank fields above mean the field name in nirogen/rmm/$kind.php needs adjusting.\n\n";
+}
+if ($kind === 'cipp' && $clients['clients']) {
+    // Field names and counts only - no one's personal details on screen
+    $tenant = $clients['clients'][0]['id'];
+    foreach (['ListUsers', 'ListLicenses'] as $endpoint) {
+        $list = nirogenCippList($provider, $endpoint, ['tenantFilter' => $tenant]);
+        echo "$endpoint for $tenant: " . ($list['ok'] ? count($list['rows']) . " rows, fields: " . implode(', ', array_keys($list['rows'][0] ?? [])) : $list['error']) . "\n";
+    }
+    echo "\nThe sync needs: users - id, displayName, mail, userPrincipalName, accountEnabled, userType, assignedLicenses;\n"
+        . "licences - skuId, skuPartNumber, License, TotalLicenses. Adjust nirogen/cipp/sync.php if any is missing.\n";
+    exit(0);
 }
 $alerts = $alerts_fn($provider);
 echo ($alerts['ok'] ? count($alerts['alerts']) . ' open alerts, first:' : "Alerts failed: {$alerts['error']}") . "\n" . json_encode($alerts['alerts'][0] ?? null, JSON_PRETTY_PRINT) . "\n";

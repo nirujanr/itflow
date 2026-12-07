@@ -6,7 +6,9 @@ core edits) and `docs/integrations.md` (each tool's plan and status).
 ```
 nirogen/
   bootstrap.php        loaded by functions.php - registers everything below
-  rmm/                 RMM Providers kinds: pulseway.php, huntress.php, msp360.php
+  rmm/                 RMM Providers kinds: pulseway.php, huntress.php, msp360.php, cipp.php
+  cipp/                Microsoft 365 users -> contacts, licences -> software, devices -> their users
+  cron/                NiroGEN cron jobs, listed in Maintenance > Cron via nirogenCronJobs()
   scripts/             check.sh, sync-upstream.sh, probe.php
   deploy/              local dev stack (Docker)
   docs/                integrations.md

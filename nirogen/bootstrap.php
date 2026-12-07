@@ -9,6 +9,8 @@
 require_once __DIR__ . '/rmm/pulseway.php';
 require_once __DIR__ . '/rmm/huntress.php';
 require_once __DIR__ . '/rmm/msp360.php';
+require_once __DIR__ . '/rmm/cipp.php';
+require_once __DIR__ . '/cipp/sync.php';
 
 /** The RMM Providers kinds NiroGEN adds - merged into rmmProviderKinds() (functions/rmm.php). */
 function nirogenRmmKinds(): array
@@ -17,5 +19,22 @@ function nirogenRmmKinds(): array
         'pulseway' => nirogenPulsewayKind(),
         'huntress' => nirogenHuntressKind(),
         'msp360' => nirogenMsp360Kind(),
+        'cipp' => nirogenCippKind(),
+    ];
+}
+
+/** NiroGEN's cron jobs - merged into cronJobRegistry() (includes/cron_jobs.php), shown in Maintenance > Cron. */
+function nirogenCronJobs(): array
+{
+    return [
+        [
+            'name' => 'nirogen_cipp_sync',
+            'label' => 'Microsoft 365 people (CIPP)',
+            'icon' => 'fa-users',
+            'script' => '../nirogen/cron/cipp_sync.php',
+            'description' => 'From each Microsoft 365 tenant linked in Admin > RMM Providers > CIPP: licensed users become contacts (archived when they leave), licences become software with their seat holders, and Intune devices get their user as the assigned contact.',
+            'schedule' => 'Interval',
+            'interval_minutes' => 60,
+        ],
     ];
 }
